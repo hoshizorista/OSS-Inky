@@ -1,0 +1,25 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "oss-inky": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "OSS-Inky Local (Inkling-2-Mini NVFP4+MXFP8)",
+      "options": {
+        "baseURL": "http://127.0.0.1:8001/v1",
+        "apiKey": "oss-inky-local"
+      },
+      "models": {
+        "thinkingmachines/Inkling-2-Mini": {
+          "name": "Inkling-2-Mini (OSS-Inky Native NVFP4+MXFP8 • 64K)",
+          "reasoning": true,
+          "tool_call": true,
+          "limit": {
+            "context": 65536,
+            "output": 8192
+          }
+        }
+      }
+    }
+  },
+  "model": "oss-inky/thinkingmachines/Inkling-2-Mini"
+}

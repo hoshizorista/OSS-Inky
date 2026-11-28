@@ -1,0 +1,38 @@
+# Compiled binaries & build artifacts
+engine/*.dll
+engine/*.so
+engine/*.lib
+engine/*.exp
+engine/*.obj
+engine/*.pdb
+engine/ptxas_engine_report.txt
+
+# Model weights, caches, and reference downloads
+hf_model/
+compressed/
+ref_code/
+results/
+*.safetensors
+*.pt
+*.bin
+*.npy
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# OS / IDE / Secrets / Logs
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.env
+.env.*
+*.key
+*.pem
+*.log
+*.tmp
