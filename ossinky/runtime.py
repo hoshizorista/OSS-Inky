@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 import threading
 import time
 from collections import OrderedDict
@@ -195,11 +196,13 @@ class PersistentOSSInkyRuntime:
                         best = snap
         return best
 
-    def _process_span(self, tokens: list[int], start_pos: int, compute_last_logits: bool = True, chunk_size: int = 64) -> np.ndarray | None:
+    def _process_span(self, tokens: list[int], start_pos: int, compute_last_logits: bool = True, chunk_size: int = 256) -> np.ndarray | None:
         logits = None
         n = len(tokens)
         pos = start_pos
         idx = 0
+        show_prog = (n >= 256)
+        t_p0 = time.perf_counter()
         while idx < n:
             end = min(idx + chunk_size, n)
             sub = [int(t) for t in tokens[idx:end]]
@@ -211,6 +214,21 @@ class PersistentOSSInkyRuntime:
             self.kv_tokens.extend(sub)
             pos += len(sub)
             idx = end
+            if show_prog:
+                dt = max(1e-6, time.perf_counter() - t_p0)
+                tps = idx / dt
+                rem = n - idx
+                if rem > 0:
+                    eta_s = rem / max(1e-3, tps)
+                    eta_str = f"{int(eta_s // 60)}m {int(eta_s % 60):02d}s" if eta_s >= 60 else f"{eta_s:.0f}s"
+                    sys.stderr.write(
+                        f"\r[oss-inky-prefill] {idx}/{n} tok ({100.0 * idx / n:5.1f}%) @ {tps:5.1f} tok/s | ETA {eta_str}   "
+                    )
+                else:
+                    sys.stderr.write(
+                        f"\r[oss-inky-prefill] done: {n} tok in {dt:.1f}s ({tps:.1f} tok/s)                              \n"
+                    )
+                sys.stderr.flush()
         if compute_last_logits and logits is not None:
             self.last_logits = logits.copy()
         return logits
@@ -352,12 +370,18 @@ class PersistentOSSInkyRuntime:
                     return d, False
 
                 delta0, should_stop = emit_and_check(next_tok)
-                yield {"type": "delta", "delta": delta0, "token_id": next_tok}
+                yield {
+                    "type": "delta",
+                    "delta": delta0,
+                    "token_id": next_tok,
+                    "state": parser.state,
+                    "active_preset": self.engine.moe_prune_active_preset,
+                }
 
                 if not should_stop:
                     cur_tok = next_tok
                     cur_phase = "output" if parser.state in ("text", "tool_json") else "thinking"
-                    self.engine.set_moe_prune_phase(cur_phase)
+                    last_active_preset = self.engine.set_moe_prune_phase(cur_phase, think_tokens=0)
                     last_phase = cur_phase
                     reanchor_b1_ema = False
                     # Online cost-aware Confidence-Gated Speculative/B=1 Hybrid for temp > 0 (100% mathematically lossless!):
@@ -407,11 +431,12 @@ class PersistentOSSInkyRuntime:
                             finish_reason = "length"
                             break
 
-                        # Phase-aware adaptive MoE pruning (zero-cost 0.1 us scalar update when switching <|thought|> <-> code/tools!)
+                        # Phase-aware adaptive MoE pruning + Long-Thought Auto-Gear (0.1 us scalar update!)
                         cur_phase = "output" if parser.state in ("text", "tool_json") else "thinking"
-                        if cur_phase != last_phase:
-                            self.engine.set_moe_prune_phase(cur_phase)
+                        new_preset = self.engine.set_moe_prune_phase(cur_phase, think_tokens=phase_toks["thinking"])
+                        if cur_phase != last_phase or new_preset != last_active_preset:
                             last_phase = cur_phase
+                            last_active_preset = new_preset
                             phase_switches += 1
                             reanchor_b1_ema = True
 
@@ -562,7 +587,13 @@ class PersistentOSSInkyRuntime:
                             phase_sec[cur_phase] += (time.perf_counter() - t_sp0)
 
                             for d, tid in to_yield:
-                                yield {"type": "delta", "delta": d, "token_id": tid}
+                                yield {
+                                    "type": "delta",
+                                    "delta": d,
+                                    "token_id": tid,
+                                    "state": parser.state,
+                                    "active_preset": self.engine.moe_prune_active_preset,
+                                }
 
                             if stopped_mid:
                                 if need_extra_stop_fwd and len(self.kv_tokens) < self.kv_cap_global:
@@ -628,7 +659,13 @@ class PersistentOSSInkyRuntime:
                                         conf_streak = 0
 
                             d, stp = emit_and_check(nxt)
-                            yield {"type": "delta", "delta": d, "token_id": nxt}
+                            yield {
+                                "type": "delta",
+                                "delta": d,
+                                "token_id": nxt,
+                                "state": parser.state,
+                                "active_preset": self.engine.moe_prune_active_preset,
+                            }
                             if stp:
                                 if nxt in INKLING2_STOP_TOKEN_IDS and len(self.kv_tokens) < self.kv_cap_global:
                                     self.engine.forward_token(int(nxt), len(self.kv_tokens), compute_logits=False)

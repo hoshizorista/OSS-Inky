@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions
-title OSS-Inky v4.1 Server - Inkling-2-Mini NVFP4+MXFP8 (127.0.0.1:8001)
+title OSS-Inky v5 Server - Inkling-2-Mini NVFP4+MXFP8 (127.0.0.1:8001)
 
 rem Portable repo root (works from any directory after cloning)
 set "OSSINKY_HOME=%~dp0"
@@ -23,26 +23,27 @@ if not "%~1"=="" goto :run_passthrough
 :menu_preset
 cls
 echo ======================================================================================================
-echo   OSS-Inky v4.1 Local Server  -  thinkingmachines/Inkling-2-Mini (NVFP4 + MXFP8)
+echo   OSS-Inky v5 Local Server  -  thinkingmachines/Inkling-2-Mini (NVFP4 + MXFP8)
 echo   Endpoint : http://127.0.0.1:8001/v1   (OpenAI ^& OpenCode compatible)
+echo   Prefill  : 60-81 tok/s exact B=256 (3.86x faster) + live progress bar
 echo   Sampling : Official temp=1.0, top_p=1.0, top_k=0  (all 26.4B MoE weights untouched)
 echo ======================================================================================================
 echo.
-echo   SELECT SPEED / EXPERT PRESET (GTX 1660 Ti 6 GB Real Measured Speeds):
+echo   SELECT SPEED / EXPERT PRESET (GTX 1660 Ti 6 GB Real Measured v5 Speeds):
 echo.
-echo   No.  Preset        Active Experts  32K (temp=1.0)         64K (temp=1.0)         Notes
+echo   No.  Preset        Active Experts  64K @4.6K / @16K ctx   Code / Live OpenCode   Notes
 echo   ---  ------------  --------------  ---------------------  ---------------------  ----------------------------------
-echo   [1]  smart-exact*  ~6.4 / 8        15.1 (18.0 code)       16.7 (20.5 code)       DEFAULT: 100%% exact think + ultra
-echo   [2]  smart         ~5.9 / 8        17.3 (18.6 code)       18.1 (22.0 code)       balanced think + turbo code (FAST)
-echo   [3]  off           8.00 / 8        12.9 tok/s             12.8 tok/s             100%% exact Top-8 everywhere
-echo   [4]  balanced      ~6.3-7.2 / 8    14.6-15.2 tok/s        13.0 tok/s             Static KL 0.0020 (min 5 + heavy)
-echo   [5]  fast          ~5.8-6.8 / 8    15.9-16.0 tok/s        14.4 tok/s             Static KL 0.0020 (min 4 + heavy)
-echo   [6]  turbo         ~4.7-6.2 / 8    18.0 tok/s             17.6 tok/s             Static KL 0.0038 (min 3 + hits)
-echo   [7]  ultra         ~4.8-5.9 / 8    18.8 tok/s             17.5 tok/s             Static KL 0.0058 (min 2 + hits)
-echo   [8]  greedy        ~4.8-5.9 / 8    13.5+ tok/s (DS+PLD)   16.4 tok/s             Deterministic temp=0.0 + ultra
+echo   [1]  smart-exact*  ~6.5 / 8        12.3 think / 24.1 out  22.5 tok/s Turn 1      DEFAULT: 512t exact think + ultra
+echo   [2]  smart         ~5.6 / 8        15.2 think / 21.0 out  18.1 avg (EXEC=PASS)   balanced think + turbo code (FAST)
+echo   [3]  off           8.00 / 8        11.2 /  8.9 tok/s      100%% exact Top-8       100%% lossless everywhere
+echo   [4]  balanced      ~5.3-6.3 / 8    14.7 / 11.4 tok/s      KL 0.0020              Static (min 5 + heavy)
+echo   [5]  fast          ~5.0-5.8 / 8    15.9+ tok/s            KL 0.0020              Static (min 4 + heavy)
+echo   [6]  turbo         ~3.6-5.0 / 8    17.4 / 14.2 tok/s      KL 0.0038              Static (min 3 + VRAM hits)
+echo   [7]  ultra         ~3.1-4.8 / 8    18.0 / 15.3 tok/s      KL 0.0058              Static max speed (min 2 + hits)
+echo   [8]  greedy        ~3.1-4.8 / 8    16.4+ tok/s (DS+PLD)   Deterministic          temp=0.0 + ultra
 echo.
-echo   Note: smart / smart-exact always use 100%% exact Top-8 on prompt prefill, then shift gears
-echo         automatically between ^<^|thought^|^> reasoning and code/tool output (0.1 us switch)!
+echo   Note: smart-exact uses 100%% exact Top-8 on prefill (60-81 tok/s) and first 512 ^<^|thought^|^> tokens,
+echo         auto-gears to balanced past 512t for long OpenCode plans, and shifts to ultra for code/tools!
 echo.
 
 set "CHOICE="
@@ -65,67 +66,67 @@ timeout /t 2 >nul
 goto :menu_preset
 
 :p1
-set "PRESET_NAME=smart-exact (100%% Exact Think + Ultra Code)"
+set "PRESET_NAME=smart-exact (512t Exact Think + Auto-Gear + Ultra Code)"
 set "PRESET_FLAGS=--smart-exact"
-set "EXPERT_REF=~6.4 / 8 (8/8 prefill + 8/8 think, ultra code)"
-set "SPEED_REF=32K: 15.1 (18.0 code) / 64K: 16.7 (20.5 code) tok/s"
+set "EXPERT_REF=~6.5 / 8 (8/8 prefill + 512t exact think, balanced long-think, ultra code)"
+set "SPEED_REF=Live OpenCode Turn 1: 22.5 tok/s / 64K Code: 24.1 tok/s / Prefill: 60-81 tok/s"
 goto :menu_ctx
 
 :p2
 set "PRESET_NAME=smart (Balanced Think + Turbo Code)"
 set "PRESET_FLAGS=--smart"
-set "EXPERT_REF=~5.9 / 8 (8/8 prefill + balanced think, turbo code)"
-set "SPEED_REF=32K: 17.3 (18.6 code) / 64K: 18.1 (22.0 code) tok/s"
+set "EXPERT_REF=~5.6 / 8 (8/8 prefill + balanced think, turbo code)"
+set "SPEED_REF=64K: 18.1 tok/s avg (15.2 think, 21.0 code) / Prefill: 60-81 tok/s"
 goto :menu_ctx
 
 :p3
 set "PRESET_NAME=off (100%% Exact Top-8 Lossless)"
 set "PRESET_FLAGS=--moe-prune off"
 set "EXPERT_REF=8.00 / 8 (KL 0.0000)"
-set "SPEED_REF=32K: 12.9 tok/s / 64K: 12.8 tok/s"
+set "SPEED_REF=64K: 11.2 tok/s @4.6K / 8.9 tok/s @16K / Prefill: 60-81 tok/s"
 goto :menu_ctx
 
 :p4
 set "PRESET_NAME=balanced (Static)"
 set "PRESET_FLAGS=--moe-prune balanced"
-set "EXPERT_REF=~6.3-7.2 / 8 (KL 0.0020)"
-set "SPEED_REF=32K: 14.6-15.2 tok/s / 64K: 13.0 tok/s"
+set "EXPERT_REF=~5.3-6.3 / 8 (KL 0.0020)"
+set "SPEED_REF=64K: 14.7 tok/s @4.6K / 11.4 tok/s @16K"
 goto :menu_ctx
 
 :p5
 set "PRESET_NAME=fast (Static)"
 set "PRESET_FLAGS=--moe-prune fast"
-set "EXPERT_REF=~5.8-6.8 / 8 (KL 0.0020)"
-set "SPEED_REF=32K: 15.9-16.0 tok/s / 64K: 14.4 tok/s"
+set "EXPERT_REF=~5.0-5.8 / 8 (KL 0.0020)"
+set "SPEED_REF=32K/64K: 15.9+ tok/s"
 goto :menu_ctx
 
 :p6
 set "PRESET_NAME=turbo (Static)"
 set "PRESET_FLAGS=--turbo"
-set "EXPERT_REF=~4.7-6.2 / 8 (KL 0.0038)"
-set "SPEED_REF=32K: 18.0 tok/s / 64K: 17.6 tok/s"
+set "EXPERT_REF=~3.6-5.0 / 8 (KL 0.0038)"
+set "SPEED_REF=64K: 17.4 tok/s @4.6K / 14.2 tok/s @16K"
 goto :menu_ctx
 
 :p7
 set "PRESET_NAME=ultra (Static Max Speed)"
 set "PRESET_FLAGS=--moe-prune ultra"
-set "EXPERT_REF=~4.8-5.9 / 8 (KL 0.0058)"
-set "SPEED_REF=32K: 18.8 tok/s / 64K: 17.5 tok/s"
+set "EXPERT_REF=~3.1-4.8 / 8 (KL 0.0058)"
+set "SPEED_REF=64K: 18.0 tok/s @4.6K / 15.3 tok/s @16K"
 goto :menu_ctx
 
 :p8
 set "PRESET_NAME=greedy + ultra (temp=0.0, DSpark+PLD)"
 set "PRESET_FLAGS=--moe-prune ultra"
 set "TEMP_FLAGS=--temp 0.0 --top-p 1.0 --top-k 0"
-set "EXPERT_REF=~4.8-5.9 / 8 (Deterministic)"
-set "SPEED_REF=32K: 13.5+ tok/s / 64K: 16.4 tok/s"
+set "EXPERT_REF=~3.1-4.8 / 8 (Deterministic)"
+set "SPEED_REF=64K: 16.4+ tok/s (DSpark + 6-gram PLD)"
 goto :menu_ctx
 
 :menu_ctx
 echo.
-echo   SELECT CONTEXT WINDOW:
-echo     [1] 32K  (32,768 tokens  -  370 NVFP4 / 56 MXFP8 VRAM slots  -  More cached experts, default)
-echo     [2] 64K  (65,536 tokens  -  208 NVFP4 / 32 MXFP8 VRAM slots  -  Full 64K context)
+echo   SELECT CONTEXT WINDOW (v5 Hybrid K_pc32 + V_pc32 KV):
+echo     [1] 32K  (32,768 tokens  -  370+ NVFP4 / 56+ MXFP8 VRAM slots  -  More cached experts, default)
+echo     [2] 64K  (65,536 tokens  -  257  NVFP4 / 39  MXFP8 VRAM slots  -  Full 64K context in 4.68 GB VRAM)
 echo.
 set "CTX_CHOICE="
 set /p "CTX_CHOICE=Choose context [1-2] (Enter = 1 for 32K): "
@@ -133,20 +134,20 @@ if "%CTX_CHOICE%"=="" set "CTX_CHOICE=1"
 
 if "%CTX_CHOICE%"=="2" goto :ctx_64k
 set "CTX_VAL=32768"
-set "CTX_LABEL=32K (32,768 tokens, 370/56 VRAM slots)"
+set "CTX_LABEL=32K (32,768 tokens, 370+/56+ VRAM slots)"
 goto :launch
 
 :ctx_64k
 set "CTX_VAL=65536"
-set "CTX_LABEL=64K (65,536 tokens, 208/32 VRAM slots)"
+set "CTX_LABEL=64K (65,536 tokens, 257/39 VRAM slots)"
 goto :launch
 
 :launch
-title OSS-Inky v4.1 [%PRESET_NAME% - %CTX_VAL%] (127.0.0.1:8001)
+title OSS-Inky v5 [%PRESET_NAME% - %CTX_VAL%] (127.0.0.1:8001)
 
 echo.
 echo ======================================================================================================
-echo   LAUNCHING OSS-Inky v4.1
+echo   LAUNCHING OSS-Inky v5 ("OpenCode Speed Pack")
 echo   Preset   : %PRESET_NAME%
 echo   Experts  : %EXPERT_REF%
 echo   Speed    : %SPEED_REF%
@@ -172,7 +173,7 @@ exit /b 0
 
 :run_passthrough
 echo ======================================================================================================
-echo   OSS-Inky v4.1 Local Server (Custom CLI Flags)
+echo   OSS-Inky v5 Local Server (Custom CLI Flags)
 echo   Endpoint : http://127.0.0.1:8001/v1
 echo   Flags    : %*
 echo ======================================================================================================

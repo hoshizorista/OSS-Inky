@@ -175,6 +175,8 @@ class OSSInkyEngine:
             self.moe_prune_label: str = "off"
             self.moe_prune_active_preset: str = "off"
             self.moe_prune_phases: tuple[str, str, str] | None = None
+            self.moe_prune_think_cap: int = 0
+            self.moe_prune_long_think_preset: str | None = None
             if moe_prune is not None:
                 self.set_moe_prune(moe_prune)
             elif os.environ.get("OSSINKY_MOE_PRUNE"):
@@ -653,10 +655,10 @@ class OSSInkyEngine:
             ctypes.c_float(float(frac_mx)),
         )
 
-    ADAPTIVE_MOE_PRUNE_MODES: dict[str, tuple[str, str, str]] = {
-        # mode_name: (prefill_preset, thinking_preset, output_preset)
-        "smart": ("off", "balanced", "turbo"),
-        "smart-exact": ("off", "off", "ultra"),
+    ADAPTIVE_MOE_PRUNE_MODES: dict[str, tuple[str, str, str, int, str | None]] = {
+        # mode_name: (prefill_preset, thinking_preset, output_preset, long_think_cap_tokens, long_think_preset)
+        "smart": ("off", "balanced", "turbo", 0, None),
+        "smart-exact": ("off", "off", "ultra", 512, "balanced"),
     }
 
     def _apply_moe_prune_raw(
@@ -734,8 +736,10 @@ class OSSInkyEngine:
         if isinstance(mode, str):
             s = mode.strip().lower()
             if s in self.ADAPTIVE_MOE_PRUNE_MODES:
-                pre_p, thk_p, out_p = self.ADAPTIVE_MOE_PRUNE_MODES[s]
+                pre_p, thk_p, out_p, t_cap, lt_p = self.ADAPTIVE_MOE_PRUNE_MODES[s]
                 self.moe_prune_phases = (pre_p, thk_p, out_p)
+                self.moe_prune_think_cap = t_cap
+                self.moe_prune_long_think_preset = lt_p
                 self.moe_prune_label = s
                 self._apply_moe_prune_raw(pre_p, force=True)
                 return
@@ -747,22 +751,30 @@ class OSSInkyEngine:
                 thk_lbl = self._apply_moe_prune_raw(parts[0], force=True)
                 out_lbl = self._apply_moe_prune_raw(parts[1], force=True)
                 self.moe_prune_phases = ("off", thk_lbl, out_lbl)
+                self.moe_prune_think_cap = 0
+                self.moe_prune_long_think_preset = None
                 self.moe_prune_label = f"{thk_lbl}->{out_lbl}"
                 self._apply_moe_prune_raw("off", force=True)
                 return
         self.moe_prune_phases = None
+        self.moe_prune_think_cap = 0
+        self.moe_prune_long_think_preset = None
         lbl = self._apply_moe_prune_raw(mode, max_cold=max_cold, cold_ratio=cold_ratio, protect_coda=protect_coda, force=True)
         self.moe_prune_label = lbl
 
-    def set_moe_prune_phase(self, phase: str) -> str:
+    def set_moe_prune_phase(self, phase: str, think_tokens: int = 0) -> str:
         """Apply the appropriate MoE pruning preset for the current generation phase when adaptive mode is active.
-        phase: 'prefill' | 'thinking' | 'output'. Zero-cost no-op for static presets or unchanged phase."""
+        phase: 'prefill' | 'thinking' | 'output'. Supports Long-Thought Auto-Gear when think_tokens >= moe_prune_think_cap!
+        Zero-cost no-op for static presets or unchanged preset."""
         if self.moe_prune_phases is None:
             return self.moe_prune_active_preset
         if phase == "prefill":
             target = self.moe_prune_phases[0]
         elif phase == "thinking":
-            target = self.moe_prune_phases[1]
+            if self.moe_prune_think_cap > 0 and self.moe_prune_long_think_preset and think_tokens >= self.moe_prune_think_cap:
+                target = self.moe_prune_long_think_preset
+            else:
+                target = self.moe_prune_phases[1]
         else:
             target = self.moe_prune_phases[2]
         return self._apply_moe_prune_raw(target, force=False)

@@ -193,9 +193,23 @@ def _make_handler(state: OSSInkyServerState):
                 req.get("reasoning_effort")
                 or (req.get("reasoning", {}).get("effort") if isinstance(req.get("reasoning"), dict) else None)
             )
-            if raw_effort is None:
-                # Auto-disable thinking for tiny short-budget calls (e.g. OpenCode title generation)
-                reasoning_effort: str | float = "none" if max_tokens <= 256 else "medium"
+            sys_text = ""
+            if messages and isinstance(messages[0], dict) and messages[0].get("role") == "system":
+                c0 = messages[0].get("content")
+                if isinstance(c0, str):
+                    sys_text = c0[:500].lower()
+            is_title_call = (
+                (not tools)
+                and len(messages) <= 3
+                and ("title" in sys_text)
+                and any(k in sys_text for k in ("generate", "concise", "short", "summarize", "session"))
+            )
+            if is_title_call:
+                # OpenCode background title calls don't need 60+ thinking tokens -> instant <1s direct text!
+                reasoning_effort: str | float = "none"
+            elif raw_effort is None:
+                # Auto-disable thinking for tiny short-budget calls
+                reasoning_effort = "none" if max_tokens <= 256 else "medium"
             else:
                 reasoning_effort = raw_effort
 
@@ -312,6 +326,8 @@ def _make_handler(state: OSSInkyServerState):
             watcher = threading.Thread(target=_disconnect_watcher, daemon=True)
             watcher.start()
 
+            stream_tok_cnt = 0
+            stream_t0 = 0.0
             try:
                 for ev in state.runtime.generate_stream(
                     prompt_tokens=prompt_ids,
@@ -331,9 +347,19 @@ def _make_handler(state: OSSInkyServerState):
                         c = ev["continuity"]
                         cont_dict = c.__dict__.copy()
                         state.last_continuity = cont_dict
+                        stream_t0 = time.perf_counter()
                     elif ev["type"] == "delta":
                         if cancel_ev.is_set():
                             continue
+                        stream_tok_cnt += 1
+                        if stream_tok_cnt % 64 == 0:
+                            dt_l = max(1e-6, time.perf_counter() - stream_t0)
+                            st_lbl = ev.get("state", "")
+                            pr_lbl = ev.get("active_preset", "")
+                            sys.stderr.write(
+                                f"\r[oss-inky-live] {st_lbl} ({pr_lbl}) | {stream_tok_cnt} tok @ {stream_tok_cnt / dt_l:5.1f} tok/s   "
+                            )
+                            sys.stderr.flush()
                         d = ev["delta"]
                         delta_obj: dict[str, Any] = {}
                         if d.reasoning_content:
@@ -422,9 +448,9 @@ def _make_handler(state: OSSInkyServerState):
                                     f" -> out={pp.get('output_tokens', 0)}t@{pp.get('output_tps', 0):.1f}"
                                 )
                             sys.stderr.write(
-                                f"[oss-inky-perf] mode={pp.get('mode', state.runtime.engine.moe_prune_label)} | "
+                                f"\r[oss-inky-perf] mode={pp.get('mode', state.runtime.engine.moe_prune_label)} | "
                                 f"{ev['completion_tokens']} tok @ {ev['gen_tps']:.2f} tok/s{phase_str} | "
-                                f"cached={cached_toks} | kv_L={ev['kv_L']}\n"
+                                f"cached={cached_toks} | kv_L={ev['kv_L']}          \n"
                             )
                             self._write_sse(json.dumps(final_chunk, ensure_ascii=False))
                             self._write_sse("[DONE]")
